@@ -5,7 +5,9 @@ namespace Dusterio\LumenPassport\Http\Controllers;
 use Laravel\Passport\Passport;
 use Laravel\Passport\Token;
 use Laminas\Diactoros\Response as Psr7Response;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Symfony\Component\HttpFoundation\Response;
 use Dusterio\LumenPassport\LumenPassport;
 
 /**
@@ -18,11 +20,12 @@ class AccessTokenController extends \Laravel\Passport\Http\Controllers\AccessTok
      * Authorize a client to access the user's account.
      *
      * @param  ServerRequestInterface  $request
+     * @param  ResponseInterface|null  $response
      * @return Response
      */
-    public function issueToken(ServerRequestInterface $request)
+    public function issueToken(ServerRequestInterface $request, ?ResponseInterface $response = null): Response
     {
-        $response = $this->withErrorHandling(function () use ($request) {
+        $response = $this->withErrorHandling(function () use ($request, $response) {
             $input = (array) $request->getParsedBody();
             $clientId = isset($input['client_id']) ? $input['client_id'] : null;
 
@@ -31,27 +34,21 @@ class AccessTokenController extends \Laravel\Passport\Http\Controllers\AccessTok
                 $this->makePasswordGrant(), LumenPassport::tokensExpireIn(null, $clientId)
             );
 
-            return $this->server->respondToAccessTokenRequest($request, new Psr7Response);
+            return $this->convertResponse(
+                $this->server->respondToAccessTokenRequest($request, $response ?: new Psr7Response)
+            );
         });
 
         if ($response->getStatusCode() < 200 || $response->getStatusCode() > 299) {
             return $response;
         }
 
-        $payload = json_decode($response->getBody()->__toString(), true);
+        $payload = json_decode($response->getContent(), true);
 
         if (isset($payload['access_token'])) {
-            /* @deprecated the jwt property will be removed in a future Laravel Passport release */
-            $token = $this->jwt->parse($payload['access_token']);
-            if (method_exists($token, 'getClaim')) {
-                $tokenId = $token->getClaim('jti');
-            } else if (method_exists($token, 'claims')) {
-                $tokenId = $token->claims()->get('jti');
-            } else {
-                throw new \RuntimeException('This package is not compatible with the Laravel Passport version used');
-            }
+            $tokenId = $this->extractTokenId($payload['access_token']);
 
-            $token = $this->tokens->find($tokenId);
+            $token = $tokenId ? Token::find($tokenId) : null;
             if (!$token instanceof Token) {
                 return $response;
             }
@@ -64,6 +61,24 @@ class AccessTokenController extends \Laravel\Passport\Http\Controllers\AccessTok
         }
 
         return $response;
+    }
+
+    /**
+     * Read the jti claim from a JWT issued by our own server (no signature check needed).
+     *
+     * @param  string $jwt
+     * @return string|null
+     */
+    private function extractTokenId($jwt)
+    {
+        $segments = explode('.', $jwt);
+        if (count($segments) !== 3) {
+            return null;
+        }
+
+        $claims = json_decode(base64_decode(strtr($segments[1], '-_', '+/')), true);
+
+        return is_array($claims) && isset($claims['jti']) ? $claims['jti'] : null;
     }
 
     /**

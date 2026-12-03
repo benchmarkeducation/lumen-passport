@@ -40,5 +40,9 @@ class PassportServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        // Passport 13 checks Route::has('passport.device'), which Lumen's router does not implement
+        if (property_exists(\Laravel\Passport\Passport::class, 'deviceCodeGrantEnabled')) {
+            \Laravel\Passport\Passport::$deviceCodeGrantEnabled = false;
+        }
     }
 }
