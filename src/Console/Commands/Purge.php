@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use Laravel\Passport\ClientRepository;
 use Illuminate\Support\Facades\DB;
 use DateTime;
+use DateTimeImmutable;
 use Laravel\Passport\Passport;
 
 class Purge extends Command
@@ -34,8 +35,10 @@ class Purge extends Command
     {
         $count = DB::table('oauth_refresh_tokens')->where('expires_at', '<', new DateTime())->delete();
 
-        if (Passport::$refreshTokensExpireAt && Passport::$tokensExpireAt) {
-            $difference = Passport::$refreshTokensExpireAt->getTimestamp() - Passport::$tokensExpireAt->getTimestamp();
+        if (Passport::$refreshTokensExpireIn && Passport::$tokensExpireIn) {
+            $now = new DateTimeImmutable();
+            $difference = $now->add(Passport::$refreshTokensExpireIn)->getTimestamp()
+                - $now->add(Passport::$tokensExpireIn)->getTimestamp();
 
             // We assume it's safe to delete tokens that cannot be refreshed anyway
             $count += DB::table('oauth_access_tokens')
