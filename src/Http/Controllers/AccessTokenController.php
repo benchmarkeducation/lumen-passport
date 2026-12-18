@@ -53,9 +53,9 @@ class AccessTokenController extends \Laravel\Passport\Http\Controllers\AccessTok
                 return $response;
             }
 
-            if ($token->client->firstParty() && LumenPassport::$allowMultipleTokens) {
-                // We keep previous tokens for password clients
-            } else {
+            // Keep previous tokens when multiple tokens are allowed, or for client-credentials
+            // tokens (no user) where revoking by user would wipe every token of the client.
+            if (!LumenPassport::$allowMultipleTokens && !empty($token->user_id)) {
                 $this->revokeOrDeleteAccessTokens($token, $tokenId);
             }
         }
